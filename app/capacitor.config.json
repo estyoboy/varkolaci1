@@ -1,0 +1,7 @@
+{
+  "appId": "bg.varkolaci.app",
+  "appName": "Върколаци",
+  "webDir": "www",
+  "backgroundColor": "#101722",
+  "server": { "androidScheme": "https" }
+}

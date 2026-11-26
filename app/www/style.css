@@ -1,0 +1,38 @@
+:root{--bg:#101722;--panel:#1b2534;--tx:#f5eddd;--mu:#b6b6bc;--ac:#e1bf83;--wolf:#db7c80;--bd:#3a4659;
+ padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:480px;margin:0 auto;padding:20px 20px 40px}
+.brand{font-size:13px;font-weight:700;letter-spacing:.12em;color:var(--ac);text-transform:uppercase;margin:0 0 14px}
+h1{font-family:Georgia,"Times New Roman",serif;font-size:34px;margin:0 0 6px}
+h2{font-size:18px;color:var(--ac);margin:22px 0 10px}
+.sub{color:var(--mu);margin:0 0 16px;font-size:15px}
+button{font:inherit;min-height:48px;padding:12px 16px;border-radius:14px;border:1px solid var(--bd);background:var(--panel);color:var(--tx);font-weight:600;width:100%;margin:6px 0}
+button.pri{background:var(--ac);color:#101722;border-color:var(--ac)}
+button.sm{width:auto;min-height:44px;padding:8px 12px;margin:0;background:none;border:none;color:var(--ac);font-size:15px}
+button.danger{color:var(--wolf)}
+button:disabled{opacity:.45}
+input{font:inherit;width:100%;min-height:50px;padding:12px 14px;border-radius:12px;border:1px solid var(--bd);background:var(--panel);color:var(--tx);margin:6px 0}
+input.code{text-transform:uppercase;letter-spacing:.3em;font-size:22px;text-align:center}
+label{display:block;color:var(--mu);font-size:14px;margin-top:10px}
+.panel{background:var(--panel);border:1px solid var(--bd);border-radius:14px;padding:12px 14px;margin:8px 0}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.nm{font-weight:700;font-size:17px}.rl{color:var(--mu);font-size:14px}
+.big{font-family:Georgia,serif;font-size:44px;letter-spacing:.18em;color:var(--ac);text-align:center;margin:6px 0}
+.err{color:var(--wolf);margin:10px 0;font-size:15px}
+.net{position:sticky;top:0;background:var(--wolf);color:#101722;text-align:center;padding:8px;font-weight:600;z-index:9}
+.hero{width:100%;height:210px;object-fit:cover;object-position:center 30%;border-radius:18px;margin-bottom:18px;border:1px solid var(--bd)}
+.qr{background:#fff;padding:12px;border-radius:12px;width:230px;margin:10px auto}.qr svg{display:block;width:100%;height:auto}
+.step{display:flex;align-items:center;gap:6px}.step button{width:48px;padding:0;margin:0}.step b{min-width:28px;text-align:center;font-size:18px}
+.opts{display:grid;gap:8px;margin-top:8px}
+.out .nm,.out .rl{opacity:.7}
+.card{position:relative;border-radius:22px;overflow:hidden;border:2px solid var(--cc);background:#1b2534 url(assets/village.png) center top/cover;margin:10px 0}
+.card::before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(16,23,34,.05) 0,rgba(16,23,34,.55) 38%,rgba(16,23,34,.95) 68%)}
+.card .in{position:relative;padding:26px 22px 24px;text-align:center}
+.sym{width:150px;height:150px;border-radius:50%;border:3px solid var(--cc);background:#101722;margin:20px auto 18px;display:grid;place-items:center}.sym img{width:112px;height:112px}
+.card .tn{font-family:Georgia,serif;font-size:32px;font-weight:700;color:var(--cc);margin:0}
+.card .tt{color:var(--mu);margin:2px 0 12px}.card hr{border:0;border-top:1px solid var(--bd);margin:12px 0}
+.card .ac{font-size:17px;line-height:1.4;text-align:left;margin:0 0 10px}.card .wn{font-size:14px;color:var(--mu);text-align:left;line-height:1.4;margin:0}
+.back{display:block;width:100%;border-radius:22px;margin:10px 0}
+.say{border-left:3px solid var(--ac);padding:8px 12px;margin:10px 0;font-size:17px;font-family:Georgia,serif}
+.note{color:var(--mu);font-size:14px;font-style:italic;margin:4px 0 4px 15px}
