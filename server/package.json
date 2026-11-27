@@ -2,8 +2,13 @@
   "name": "varkolaci-server",
   "version": "1.0.0",
   "private": true,
-  "description": "Сървър за играта Върколаци (без външни зависимости)",
+  "description": "Сървър за играта Върколаци: автоматична игра + класически режим (без външни зависимости)",
   "main": "server.js",
-  "scripts": { "start": "node server.js", "test": "node test.js" },
-  "engines": { "node": ">=18" }
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test.js && node test-classic.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
 }
