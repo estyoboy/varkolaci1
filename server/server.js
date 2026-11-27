@@ -10,7 +10,7 @@ const PORT = process.env.PORT || 3000;
 const WWW = process.env.WWW_DIR || path.join(__dirname, '..', 'app', 'www');
 const ROOM_TTL_MS = 12 * 3600 * 1000;
 const MAX_ROOMS = 300, MAX_PLAYERS = 24, MAX_BODY = 8 * 1024;
-const ROLES = ['wolf', 'villager', 'seer', 'healer', 'hunter', 'cupid', 'witch', 'girl'];
+const ROLES = ['wolf', 'villager', 'seer', 'healer', 'hunter', 'cupid', 'witch', 'girl', 'mayor'];
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
 const rooms = new Map();
@@ -27,7 +27,7 @@ function newCode() {
   }
   return null;
 }
-function defaultCounts() { return { wolf: 2, seer: 1, healer: 1, hunter: 0, cupid: 0, witch: 0, girl: 0 }; }
+function defaultCounts() { return { wolf: 2, seer: 1, healer: 1, hunter: 0, cupid: 0, witch: 0, girl: 0, mayor: 0 }; }
 function specials(counts) { return Object.values(counts).reduce((a, b) => a + b, 0); }
 
 function cleanConfig(n, counts) {
@@ -41,7 +41,8 @@ function cleanConfig(n, counts) {
     out[r] = v;
   }
   if (out.wolf < 1) return null;
-  for (const r of ['seer', 'healer', 'hunter', 'cupid', 'witch', 'girl']) if (out[r] > 1) return null;
+  for (const r of ['seer', 'healer', 'hunter', 'cupid', 'witch', 'girl', 'mayor']) if (out[r] > 1) return null;
+  if (out.girl > 0 && out.hunter < 1) return { err: 'girl_needs_hunter' };
   if (specials(out) > n) return null;
   return { n, counts: out };
 }
@@ -101,6 +102,12 @@ async function api(req, res, url) {
   const action = parts[3];
   const room = rooms.get(code);
 
+  if (req.method === 'GET' && action === 'ping') {
+    if (!room) return send(res, 404, { error: 'no_room' });
+    if (!view(room, url.searchParams.get('token') || '')) return send(res, 403, { error: 'forbidden' });
+    return send(res, 200, { ok: true, phase: room.phase });
+  }
+
   if (req.method === 'GET' && action === 'events') {
     const token = url.searchParams.get('token') || '';
     if (!room) return send(res, 404, { error: 'no_room' });
@@ -150,7 +157,7 @@ async function api(req, res, url) {
   if (action === 'config') {
     if (room.phase !== 'lobby') return send(res, 409, { error: 'started' });
     const c = cleanConfig(body.n, body.counts);
-    if (!c) return send(res, 400, { error: 'bad_config' });
+    if (!c || c.err) return send(res, 400, { error: (c && c.err) || 'bad_config' });
     room.n = c.n; room.counts = c.counts;
     push(room);
     return send(res, 200, { ok: true });
