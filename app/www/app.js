@@ -3,17 +3,20 @@
 var BASE = (window.SERVER_URL || '').replace(/\/$/, '');
 var IN_APP = !!(window.Capacitor) || location.protocol === 'capacitor:' || location.protocol === 'file:';
 var ROLES = {}; window.ROLE_COPY.forEach(function (r) { ROLES[r.id] = r; });
-var ORDER = ['wolf', 'seer', 'healer', 'witch', 'cupid', 'hunter', 'girl'];
+var ORDER = ['wolf', 'seer', 'healer', 'witch', 'cupid', 'hunter', 'girl', 'mayor'];
+function R(id) { return ROLES[id] || ROLES[(window.ROLE_ALIAS || {})[id]] || ROLES.villager; }
+function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
 var ERR = {
   no_room: 'Няма стая с този код. Провери го при водещия.',
   started: 'Партията вече започна. Попитай водещия за следващата.',
   name_taken: 'Това име вече е заето в стаята. Добави инициал.',
   name_required: 'Въведи име.', full: 'Стаята е пълна.', busy: 'Сървърът е зает. Опитай след малко.',
-  count_mismatch: 'Участниците трябва да са колкото картите.', bad_config: 'Съставът не е валиден.'
+  count_mismatch: 'Участниците трябва да са колкото картите.', girl_needs_hunter: 'Червената шапчица се включва само заедно с Ловец.', bad_config: 'Съставът не е валиден.'
 };
 var S = null;           // сесия {mode, code, token, name}
 var V = null;           // състояние от сървъра
-var ui = { screen: 'home', err: '', revealed: false, qr: false, mark: null, confirm: false, drawn: false, wasPlaying: false, join: { code: '', name: '' }, cfg: null };
+var ui = { screen: 'home', err: '', revealed: false, qr: false, mark: null, confirm: false, drawn: false, wasPlaying: false, night: 'first', join: { code: '', name: '' }, cfg: null };
 var es = null;
 
 function el(tag, a) {
@@ -40,16 +43,22 @@ function connect() {
   es = new EventSource(BASE + '/api/rooms/' + S.code + '/events?token=' + encodeURIComponent(S.token));
   es.addEventListener('state', function (e) { document.getElementById('net').hidden = true; setState(JSON.parse(e.data)); });
   es.addEventListener('gone', function () { leave(); });
-  es.onerror = function () { document.getElementById('net').hidden = false; if (es.readyState === 2) setTimeout(connect, 2000); };
+  es.onerror = function () { document.getElementById('net').hidden = false; checkAlive(); if (es && es.readyState === 2) setTimeout(connect, 3000); };
+}
+// ако стаята е изчезнала (сървърът е заспал или рестартиран), излизаме вместо да висим на „Свързване…“
+function checkAlive() {
+  if (!S) return;
+  fetch(BASE + '/api/rooms/' + S.code + '/ping?token=' + encodeURIComponent(S.token)).then(function (r) {
+    if (r.status === 404 || r.status === 403) { ui.err = 'Тази стая вече не съществува. Създай нова или влез с нов код.'; leave(); }
+  }).catch(function () {});
 }
 function disconnect() { if (es) { es.close(); es = null; } }
-function leave() { disconnect(); S = null; V = null; save(); ui.screen = 'home'; ui.drawn = false; ui.wasPlaying = false; render(); }
+function leave() { disconnect(); document.getElementById('net').hidden = true; S = null; V = null; save(); ui.screen = 'home'; ui.drawn = false; ui.wasPlaying = false; render(); }
 function setState(v) {
   var prevPhase = V && V.phase;
   V = v;
   if (v.kind === 'player') {
-    if (v.phase === 'playing') ui.wasPlaying = true;
-    if (v.phase !== 'playing') ui.drawn = false;
+    if (v.phase === 'playing') { ui.wasPlaying = true; ui.drawn = lsGet('vkd-' + v.code) === '1'; } else { ui.drawn = false; lsSet('vkd-' + v.code, null); }
     if (prevPhase === 'playing' && v.phase === 'lobby') ui.revealed = false;
   } else if (ui.screen === 'home' || ui.screen === 'join') ui.screen = 'host';
   if (v.kind === 'host' && v.phase === 'playing' && prevPhase === 'lobby') ui.screen = 'host';
@@ -58,15 +67,14 @@ function setState(v) {
 }
 
 // ---------- екрани ----------
-function head(title, sub) { return [el('p', { class: 'brand' }, 'Върколаци'), el('h1', {}, title), sub ? el('p', { class: 'sub' }, sub) : null]; }
+function orn() { var d = el('div', { class: 'orn' }); d.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 2l5 10-5 10-5-10z"/></svg>'; return d; }
+function head(title, sub) { return [el('p', { class: 'brand' }, 'Върколаци'), el('h1', {}, title), orn(), sub ? el('p', { class: 'sub' }, sub) : null]; }
 function errBox() { return ui.err ? el('p', { class: 'err' }, ui.err) : null; }
 function go(s) { ui.screen = s; ui.err = ''; render(); }
 
 function home() {
-  return [el('img', { class: 'hero', src: 'assets/village.png', alt: '' }), head('Върколаци', 'Игра с водещ на живо. Всеки влиза от телефона си и тегли тайна карта.'),
-    errBox(),
-    el('button', { class: 'pri', onclick: createRoom }, 'Създай стая'),
-    el('button', { onclick: function () { go('join'); } }, 'Влез с код')];
+  return [el('div', { class: 'banner' }, el('h1', {}, 'Върколаци')), el('img', { class: 'hero', src: 'assets/village.webp', alt: 'Планинско село под луната' }),
+    errBox(), el('button', { class: 'pri', onclick: createRoom }, 'Създай стая'), el('button', { class: 'sec', onclick: function () { go('join'); } }, 'Влез с код')];
 }
 function createRoom() {
   if (IN_APP && !BASE) { ui.err = 'Липсва адрес на сървъра (app/www/config.js).'; return render(); }
@@ -97,7 +105,7 @@ function qrSvg(text) {
   var p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); p.setAttribute('fill', '#000'); s.appendChild(p);
   return s;
 }
-function roleName(id) { return ROLES[id] ? ROLES[id].name : ''; }
+function roleName(id) { return id ? R(id).name : ''; }
 function total(counts) { var t = 0; for (var k in counts) t += counts[k]; return t; }
 
 function hostLobby() {
@@ -105,7 +113,7 @@ function hostLobby() {
   var list = V.players.map(function (p) {
     return el('div', { class: 'panel row' }, el('span', { class: 'nm' }, p.name), el('button', { class: 'sm danger', onclick: function () { act('/kick', { pid: p.id }); } }, 'Махни'));
   });
-  return [head('Стая', 'Сподели кода или QR кода с играчите.'), el('div', { class: 'big' }, V.code), errBox(),
+  return [head('Стая', 'Сподели кода или QR кода с играчите.'), el('div', { class: 'center' }, el('div', { class: 'big' }, V.code)), errBox(),
     el('button', { onclick: function () { ui.qr = !ui.qr; render(); } }, ui.qr ? 'Скрий QR кода' : 'Покажи QR кода'),
     ui.qr ? el('div', {}, el('div', { class: 'qr' }, qrSvg(link)), el('p', { class: 'sub', style: 'text-align:center;word-break:break-all' }, link)) : null,
     el('h2', {}, 'В стаята: ' + V.players.length + ' от ' + V.n), list.length ? list : el('p', { class: 'sub' }, 'Още никой не се е присъединил.'),
@@ -127,11 +135,15 @@ function hostRoles() {
   }
   rows.push(stepper('Играчи', c.n, function () { if (c.n > 4) { c.n--; render(); } }, function () { if (c.n < 24) { c.n++; render(); } }));
   ORDER.forEach(function (k) {
-    var max = k === 'wolf' ? 8 : 1, min = k === 'wolf' ? 1 : 0;
-    rows.push(stepper(roleName(k), c.counts[k] || 0, function () { if ((c.counts[k] || 0) > min) { c.counts[k]--; render(); } }, function () { if ((c.counts[k] || 0) < max) { c.counts[k] = (c.counts[k] || 0) + 1; render(); } }, vill <= 0));
+    var max = k === 'wolf' ? 8 : 1, min = k === 'wolf' ? 1 : 0, cur = c.counts[k] || 0;
+    var blocked = vill <= 0 || (k === 'girl' && !(c.counts.hunter > 0));
+    rows.push(stepper(roleName(k), cur,
+      function () { if (cur > min) { c.counts[k] = cur - 1; if (k === 'hunter' && c.counts.hunter < 1) c.counts.girl = 0; render(); } },
+      function () { if (cur < max) { c.counts[k] = cur + 1; render(); } }, blocked));
   });
   return [head('Настрой роли', 'Останалите места се попълват със селяни.'), errBox(), rows,
     el('div', { class: 'panel row' }, el('span', { class: 'nm' }, 'Селяни'), el('b', {}, Math.max(vill, 0))),
+    el('p', { class: 'sub' }, 'Червената шапчица се включва само заедно с Ловец.'),
     el('button', { class: 'pri', disabled: vill < 0, onclick: function () { act('/config', { n: c.n, counts: c.counts }).then(function () { go('host'); }); } }, 'Запази състава'),
     el('button', { onclick: function () { go('host'); } }, 'Назад')];
 }
@@ -165,20 +177,52 @@ function restartConfirm() {
     el('button', { onclick: function () { ui.confirm = false; render(); } }, 'Назад'));
 }
 function night() {
-  var c = V.counts, items = [];
+  var c = V.counts, items = [], tab = ui.night || 'first';
   function say(t) { items.push(el('div', { class: 'say' }, t)); }
   function note(t) { items.push(el('div', { class: 'note' }, 'Инструкция: ' + t)); }
-  say('Селото заспива. Всички затворете очи.');
-  if (c.cupid) { say('Амур, отвори очи и посочи двама влюбени.'); note('Само първата нощ. След избора Амур заспива. Без думи покажи на двамата, че са влюбени.'); }
-  if (c.healer) { say('Лекарю, отвори очи и посочи кого пазиш тази нощ.'); note('Лекарят заспива. Изборът е таен. Защитата важи само срещу нападението на върколаците.'); }
-  say('Върколаци, отворете очи. Посочете един играч.'); note('Изчакай общ избор. Ако не се разберат, дай им още един опит. Ако пак няма общ избор, няма нападение.');
-  if (c.girl) note('Малкото момиче може да надникне именно сега.');
-  say('Върколаци, заспете.');
-  if (c.seer) { say('Ясновидецо, отвори очи и посочи играч.'); note('Отговори с кимване за върколак и поклащане на глава за всеки друг.'); say('Ясновидецо, заспи.'); }
-  if (c.witch) { say('Вещице, отвори очи.'); note('Покажи с жест жертвата, ако има такава след лекарската защита. Вещицата може да я спаси, да посочи играч, когото да отрови, или да пропусне. Всяка отвара е еднократна, най-много една на нощ. Може да спаси себе си. Отбележи употребата насаме.'); say('Вещице, заспи.'); }
-  note('Отбележи резултата за сутринта. Ако играч отпадне, способността му приключва. При отпадане на Ловеца или на влюбен виж правилата.');
-  say('Селото се събужда.'); note('Обяви кой е отпаднал или че всички са оцелели. Ролите не се обявяват по подразбиране. Около две минути обсъждане, после гласуване. При равенство има балотаж, при второ равенство никой не отпада.');
-  return [head('Нощен ред', 'Прочети наслух репликите. Инструкциите са само за теб.'), items, el('button', { class: 'pri', onclick: function () { go('host'); } }, 'Към партията')];
+  function cupid() { if (!c.cupid) return;
+    say('Купидон, събуди се и отвори очите си. Посочи 2 играчи, които да се влюбят. Може да избереш и посочиш себе си.'); note('Отбележи Купидон и двамата влюбени. Ако единият отпадне, другият отпада веднага.');
+    say('Купидон, ти направи избора си. Затвори очите си и се върни към съня си.');
+    say('Сега ще докосна рамото на 2 играчи. Тези двама играчи бяха избрани от Купидон. Те се събуждат и отварят очите си.'); note('Мини покрай всички и докосни само двамата влюбени.');
+    say('Двамата играчи са силно влюбени един в друг. Затворете очите си и заспивайте.'); }
+  function wolves() {
+    say('Върколаци, събудете се и отворете очите си. Погледнете се един друг. Като група изберете играч, който да изядете.');
+    note('Нужно е единодушие. Ако не са ясни, поискай ясен избор. Ако пак няма съгласие, никой не е изяден. Отбележи жертвата, без да я обявяваш.');
+    if (c.girl) note('Червената шапчица не може да бъде изядена, докато Ловецът е жив.');
+    say('Върколаците избраха жертвата си. Затворете очите си и продължете съня си.'); note('Кажи го и когато не са избрали жертва.'); }
+  function seer() { if (!c.seer) return;
+    say('Гадателко, събуди се и си отвори очите. Посочи един играч. Аз ще кажа на гадателката дали този играч е върколак или не.');
+    note('Върколак: палец нагоре и вълча физиономия. Друг играч: палец надолу и поклащане на глава.');
+    say('Гадателката потвърди една самоличност. Затвори очите си и се върни към съня.'); }
+  function witch() { if (!c.witch) return;
+    say('Вещице, събуди се и отвори очи. Аз ще покажа на вещицата жертвата на върколаците. Вещицата има лечебна отвара. Сега трябва да избере дали иска да спаси жертвата или не.');
+    note('Покажи жертвата. Палец нагоре: спасява я (лечебната отвара е еднократна). Палец надолу: не я спасява.');
+    say('Вещицата има и отрова. Сега трябва да избере дали иска да я използва, за да отрови играч.');
+    note('Отровата е еднократна. Посоченият умира в началото на деня. Палец надолу: не я ползва.');
+    say('Вещицата взе решение. Затвори очи и заспивай.'); }
+  function healer() { if (!c.healer) return;
+    say('Лечителю, пробуди се и отвори очите си. Посочи 1 друг играч, когото искаш да излекуваш тази нощ. Ако този играч е жертвата на върколаците, той няма да умре в началото на следващия ден.');
+    note('Не може да лекува един и същ играч две нощи подред. Отровата на вещицата все пак убива излекувания.');
+    say('Лечителят направи избора си. Затвори си очите и продължи да спиш.'); }
+  if (tab === 'first') {
+    say('Денят беше дълъг и започвате да се изморявате. Затворете очите си.');
+    cupid(); wolves(); seer(); witch(); healer();
+    if (c.hunter) { say('Ловецо, събуди се и отвори очи.'); note('Отбележи кой е Ловецът. Когато умре, стреля по друг играч веднага след обявяване на смъртта му.'); say('Ловецо, затвори очите си и заспивай.'); }
+    if (c.girl) { say('Червена шапчице, пробуди се и отвори очите си.'); note('Отбележи кой е тя. Ако Ловецът умре в същата нощ като нейното нападение, тя умира сутринта. Защитата не важи при отрова и при гласуване.'); say('Червена шапчице, затвори очите си и се върни към съня.'); }
+    if (c.mayor) { say('Кмете, събуди се и отвори очи.'); note('Отбележи кой е Кметът. При равенство в откритото гласуване гласът му се брои два пъти.'); say('Кмете, затвори очи и лягай да спиш.'); }
+  } else if (tab === 'next') {
+    say('Селото заспива. Затворете очите си.'); wolves(); seer(); witch(); healer();
+    note('От втората нощ насетне останалите роли не се будят.');
+  } else {
+    say('Нощта беше дълга, а върколаците обиколиха цялото село в търсене на плячка. Всички, събудете се и отворете очи.');
+    note('Ако Вещицата е използвала отровата, обяви първо отровения, после изядения. Умрелият обръща картата си. Ако жертвата е спасена или е Червената шапчица при жив Ловец, кажи: „Никой не беше изяден през изминалата нощ.“');
+    say('Обсъдете и номинирайте. Номинирам… После: Броя до 3. На 3 всеки показва палец нагоре за линчуване или палец надолу. 1 – 2 – гласувайте!');
+    note('Повече палци нагоре означава линчуване. При равенство гласът на живия Кмет се брои два пъти. Ако номинираният не е линчуван, не може да се номинира пак този ден.');
+    note('Не споменавай „той“ или „тя“ за играчите. Играта свършва, когато умре последният върколак (селяните печелят) или върколаците останат сами.');
+  }
+  var tabs = el('div', { class: 'tabs' });
+  [['first', 'Първа нощ'], ['next', 'Следващи'], ['day', 'Денят']].forEach(function (t) { tabs.appendChild(el('button', { class: 'tab' + (tab === t[0] ? ' on' : ''), onclick: function () { ui.night = t[0]; render(); } }, t[1])); });
+  return [head('Нощен ред', 'Прочети наслух репликите. Инструкциите са само за теб.'), tabs, items, el('button', { class: 'pri', onclick: function () { go('host'); } }, 'Към партията')];
 }
 
 function playerWait() {
@@ -186,45 +230,49 @@ function playerWait() {
   return [head(V.me.name, 'Стая ' + V.code), el('div', { class: 'panel' }, el('p', { class: 'nm', style: 'margin:0 0 4px' }, msg), el('p', { class: 'rl', style: 'margin:0' }, 'В стаята са ' + V.joined + ' души.')),
     el('button', { onclick: function () { if (confirm('Излизане от стаята?')) leave(); } }, 'Излез от стаята')];
 }
-function cardFace(role) {
-  var r = ROLES[role], card = el('div', { class: 'card', style: '--cc:' + r.accent },
-    el('div', { class: 'in' }, el('div', { class: 'sym' }, el('img', { src: 'assets/' + (role === 'healer' ? 'healer' : role) + '-symbol.png', alt: r.name })),
-      el('h3', { class: 'tn' }, r.name), el('p', { class: 'tt' }, r.team), el('hr'), el('p', { class: 'ac' }, r.action), el('p', { class: 'wn' }, r.win)));
-  return card;
-}
-var cardBox, holdBtn;
+var cardImg, skillBox, holdBtn;
+var LBL_HOLD = 'Задръж, за да видиш ролята си', LBL_REL = 'Пусни, за да скриеш';
+function faceUrl(role) { return 'assets/cards/' + (ROLES[role] ? role : ((window.ROLE_ALIAS || {})[role] || 'villager')) + '.webp'; }
 function playerCard() {
   var out = V.me.out;
   var wrap = [head('Твоята карта', 'Стая ' + V.code), errBox(), out ? el('div', { class: 'panel' }, el('b', {}, 'Отпаднал си. '), 'Водещият те отбеляза като отпаднал.') : null];
-  cardBox = el('div', {});
+  cardImg = el('img', { src: 'assets/cards/back.webp', alt: 'Гръб на карта', draggable: 'false' });
+  new Image().src = faceUrl(V.me.role);
+  wrap.push(el('div', { class: 'stage' }, cardImg));
+  skillBox = el('div', { class: 'skill', hidden: 'hidden' });
   holdBtn = null;
-  wrap.push(cardBox);
   if (!ui.drawn) {
-    wrap.push(el('button', { class: 'pri', onclick: function () { ui.drawn = true; render(); } }, 'Изтегли карта'));
+    wrap.push(el('button', { class: 'pri', onclick: function () { ui.drawn = true; lsSet('vkd-' + V.code, '1'); lastCardKey = null; render(); } }, 'Изтегли карта'));
   } else {
-    holdBtn = el('button', { class: 'pri' }, 'Задръж, за да видиш ролята');
+    holdBtn = el('button', { class: 'pri' }, LBL_HOLD);
     var on = function (e) { e.preventDefault(); setReveal(true); }, off = function () { setReveal(false); };
     holdBtn.addEventListener('pointerdown', on);
     ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (t) { holdBtn.addEventListener(t, off); });
     holdBtn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     holdBtn.style.touchAction = 'none';
-    wrap.push(holdBtn);
+    wrap.push(holdBtn, skillBox);
   }
-  setTimeout(function () { paintCard(); }, 0);
+  ui.revealed = false;
   return wrap;
 }
 function paintCard() {
-  if (!cardBox) return;
-  cardBox.textContent = '';
-  if (ui.drawn && ui.revealed && V.me.role) { cardBox.appendChild(cardFace(V.me.role)); if (holdBtn) holdBtn.textContent = 'Пусни, за да скриеш'; }
-  else { cardBox.appendChild(el('img', { class: 'back', src: 'assets/card-back.png', alt: 'Гръб на карта' })); if (holdBtn) holdBtn.textContent = 'Задръж, за да видиш ролята'; }
+  if (!cardImg) return;
+  var show = !!(ui.drawn && ui.revealed && V && V.me && V.me.role);
+  cardImg.src = show ? faceUrl(V.me.role) : 'assets/cards/back.webp';
+  if (holdBtn) holdBtn.textContent = show ? LBL_REL : LBL_HOLD;
+  skillBox.hidden = !show;
+  skillBox.textContent = '';
+  if (show) { var r = R(V.me.role); skillBox.appendChild(el('p', { class: 'tm' }, r.name + ' · ' + r.team)); skillBox.appendChild(el('p', {}, r.action)); }
 }
 function setReveal(v) {
   if (ui.revealed === v) return;
   ui.revealed = v; paintCard();
   if (v && !V.me.seen) act('/seen');
 }
-document.addEventListener('visibilitychange', function () { if (document.hidden && ui.revealed) { ui.revealed = false; paintCard(); } });
+function hideNow() { if (ui.revealed) { ui.revealed = false; paintCard(); } }
+document.addEventListener('visibilitychange', function () { if (document.hidden) hideNow(); });
+window.addEventListener('pagehide', hideNow);
+window.addEventListener('blur', hideNow);
 
 // ---------- рисуване ----------
 var lastKey = '', lastCardKey = null;
@@ -233,9 +281,10 @@ function render() {
   // на екрана с картата не пребоядисваме при дребни промени (напр. „видя ролята си“), за да не се прекъсва задържането
   var ck = S && V && V.kind === 'player' && V.phase === 'playing' && V.me.role ? JSON.stringify(['c', V.code, V.me.role, V.me.out, ui.drawn, ui.err]) : null;
   if (ck && ck === lastCardKey && $app.firstChild) return;
+  if (!ck) ui.revealed = false;
   lastCardKey = ck;
   if (!S) out = ui.screen === 'join' ? join() : home();
-  else if (!V) out = [head('Свързване…'), el('p', { class: 'sub' }, 'Стая ' + S.code)];
+  else if (!V) out = [head('Свързване…'), el('p', { class: 'sub' }, 'Стая ' + S.code), el('button', { onclick: function () { ui.err = ''; leave(); } }, 'Отказ')];
   else if (V.kind === 'host') {
     if (ui.confirm) out = [head('Партия'), restartConfirm()];
     else if (ui.screen === 'roles' && V.phase === 'lobby') out = hostRoles();
