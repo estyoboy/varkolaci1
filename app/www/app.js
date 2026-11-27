@@ -155,7 +155,7 @@ function hostGame() {
   function status(p) { return p.seen ? 'Видя ролята си' : 'Картата е готова'; }
   var live = inGame.map(function (p) {
     var open = ui.mark === p.id;
-    return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('div', {}, el('div', { class: 'nm' }, p.name), el('div', { class: 'rl' }, roleName(p.role) + ' · ' + status(p))),
+    return el('div', { class: 'panel' }, el('div', { class: 'row' }, el('div', {}, el('div', { class: 'nm' }, p.name), el('div', { class: 'rolen' }, roleName(p.role)), el('div', { class: 'rl' }, status(p))),
       el('button', { class: 'sm', onclick: function () { ui.mark = open ? null : p.id; render(); } }, open ? 'Затвори' : 'Отбележи')),
       open ? el('div', { class: 'opts' }, el('button', { onclick: function () { ui.mark = null; act('/mark', { pid: p.id, how: 'night' }); } }, 'Убит през нощта'),
         el('button', { onclick: function () { ui.mark = null; act('/mark', { pid: p.id, how: 'vote' }); } }, 'Изгонен при гласуване')) : null);
@@ -179,37 +179,38 @@ function restartConfirm() {
 function night() {
   var c = V.counts, items = [], tab = ui.night || 'first';
   function say(t) { items.push(el('div', { class: 'say' }, t)); }
-  function note(t) { items.push(el('div', { class: 'note' }, 'Инструкция: ' + t)); }
-  function cupid() { if (!c.cupid) return;
+  function note(t) { items.push(el('div', { class: 'note' }, el('b', {}, 'За водещия: '), t)); }
+  function sect(t) { items.push(el('h3', { class: 'sect' }, t)); }
+  function cupid() { if (!c.cupid) return; sect('Купидон');
     say('Купидон, събуди се и отвори очите си. Посочи 2 играчи, които да се влюбят. Може да избереш и посочиш себе си.'); note('Отбележи Купидон и двамата влюбени. Ако единият отпадне, другият отпада веднага.');
     say('Купидон, ти направи избора си. Затвори очите си и се върни към съня си.');
     say('Сега ще докосна рамото на 2 играчи. Тези двама играчи бяха избрани от Купидон. Те се събуждат и отварят очите си.'); note('Мини покрай всички и докосни само двамата влюбени.');
     say('Двамата играчи са силно влюбени един в друг. Затворете очите си и заспивайте.'); }
-  function wolves() {
+  function wolves() { sect('Върколаци');
     say('Върколаци, събудете се и отворете очите си. Погледнете се един друг. Като група изберете играч, който да изядете.');
     note('Нужно е единодушие. Ако не са ясни, поискай ясен избор. Ако пак няма съгласие, никой не е изяден. Отбележи жертвата, без да я обявяваш.');
     if (c.girl) note('Червената шапчица не може да бъде изядена, докато Ловецът е жив.');
     say('Върколаците избраха жертвата си. Затворете очите си и продължете съня си.'); note('Кажи го и когато не са избрали жертва.'); }
-  function seer() { if (!c.seer) return;
+  function seer() { if (!c.seer) return; sect('Гадателка');
     say('Гадателко, събуди се и си отвори очите. Посочи един играч. Аз ще кажа на гадателката дали този играч е върколак или не.');
     note('Върколак: палец нагоре и вълча физиономия. Друг играч: палец надолу и поклащане на глава.');
     say('Гадателката потвърди една самоличност. Затвори очите си и се върни към съня.'); }
-  function witch() { if (!c.witch) return;
+  function witch() { if (!c.witch) return; sect('Вещица');
     say('Вещице, събуди се и отвори очи. Аз ще покажа на вещицата жертвата на върколаците. Вещицата има лечебна отвара. Сега трябва да избере дали иска да спаси жертвата или не.');
     note('Покажи жертвата. Палец нагоре: спасява я (лечебната отвара е еднократна). Палец надолу: не я спасява.');
     say('Вещицата има и отрова. Сега трябва да избере дали иска да я използва, за да отрови играч.');
     note('Отровата е еднократна. Посоченият умира в началото на деня. Палец надолу: не я ползва.');
     say('Вещицата взе решение. Затвори очи и заспивай.'); }
-  function healer() { if (!c.healer) return;
+  function healer() { if (!c.healer) return; sect('Лечител');
     say('Лечителю, пробуди се и отвори очите си. Посочи 1 друг играч, когото искаш да излекуваш тази нощ. Ако този играч е жертвата на върколаците, той няма да умре в началото на следващия ден.');
     note('Не може да лекува един и същ играч две нощи подред. Отровата на вещицата все пак убива излекувания.');
     say('Лечителят направи избора си. Затвори си очите и продължи да спиш.'); }
   if (tab === 'first') {
     say('Денят беше дълъг и започвате да се изморявате. Затворете очите си.');
     cupid(); wolves(); seer(); witch(); healer();
-    if (c.hunter) { say('Ловецо, събуди се и отвори очи.'); note('Отбележи кой е Ловецът. Когато умре, стреля по друг играч веднага след обявяване на смъртта му.'); say('Ловецо, затвори очите си и заспивай.'); }
-    if (c.girl) { say('Червена шапчице, пробуди се и отвори очите си.'); note('Отбележи кой е тя. Ако Ловецът умре в същата нощ като нейното нападение, тя умира сутринта. Защитата не важи при отрова и при гласуване.'); say('Червена шапчице, затвори очите си и се върни към съня.'); }
-    if (c.mayor) { say('Кмете, събуди се и отвори очи.'); note('Отбележи кой е Кметът. При равенство в откритото гласуване гласът му се брои два пъти.'); say('Кмете, затвори очи и лягай да спиш.'); }
+    if (c.hunter) { sect('Ловец'); say('Ловецо, събуди се и отвори очи.'); note('Отбележи кой е Ловецът. Когато умре, стреля по друг играч веднага след обявяване на смъртта му.'); say('Ловецо, затвори очите си и заспивай.'); }
+    if (c.girl) { sect('Червената шапчица'); say('Червена шапчице, пробуди се и отвори очите си.'); note('Отбележи кой е тя. Ако Ловецът умре в същата нощ като нейното нападение, тя умира сутринта. Защитата не важи при отрова и при гласуване.'); say('Червена шапчице, затвори очите си и се върни към съня.'); }
+    if (c.mayor) { sect('Кмет'); say('Кмете, събуди се и отвори очи.'); note('Отбележи кой е Кметът. При равенство в откритото гласуване гласът му се брои два пъти.'); say('Кмете, затвори очи и лягай да спиш.'); }
   } else if (tab === 'next') {
     say('Селото заспива. Затворете очите си.'); wolves(); seer(); witch(); healer();
     note('От втората нощ насетне останалите роли не се будят.');
@@ -227,7 +228,7 @@ function night() {
 
 function playerWait() {
   var msg = ui.wasPlaying ? 'Водещият започва нова партия. Изчакай новата си карта.' : 'Вече си в стаята. Изчакай водещият да раздаде ролите.';
-  return [head(V.me.name, 'Стая ' + V.code), el('div', { class: 'panel' }, el('p', { class: 'nm', style: 'margin:0 0 4px' }, msg), el('p', { class: 'rl', style: 'margin:0' }, 'В стаята са ' + V.joined + ' души.')),
+  return [head(V.me.name, 'Стая ' + V.code), el('div', { class: 'panel' }, el('p', { class: 'nm', style: 'margin:0 0 4px' }, msg), el('p', { class: 'rl', style: 'margin:0' }, V.joined === 1 ? 'В стаята си само ти.' : 'В стаята са ' + V.joined + ' души.')),
     el('button', { onclick: function () { if (confirm('Излизане от стаята?')) leave(); } }, 'Излез от стаята')];
 }
 var cardImg, skillBox, holdBtn;
@@ -235,11 +236,11 @@ var LBL_HOLD = 'Задръж, за да видиш ролята си', LBL_REL =
 function faceUrl(role) { return 'assets/cards/' + (ROLES[role] ? role : ((window.ROLE_ALIAS || {})[role] || 'villager')) + '.webp'; }
 function playerCard() {
   var out = V.me.out;
-  var wrap = [head('Твоята карта', 'Стая ' + V.code), errBox(), out ? el('div', { class: 'panel' }, el('b', {}, 'Отпаднал си. '), 'Водещият те отбеляза като отпаднал.') : null];
+  var wrap = [el('div', { class: 'cardhead' }, el('h1', {}, 'Твоята карта'), el('p', { class: 'sub' }, 'Стая ' + V.code)), errBox(), out ? el('div', { class: 'panel' }, el('b', {}, 'Отпаднал си. '), 'Водещият те отбеляза като отпаднал.') : null];
   cardImg = el('img', { src: 'assets/cards/back.webp', alt: 'Гръб на карта', draggable: 'false' });
   new Image().src = faceUrl(V.me.role);
   wrap.push(el('div', { class: 'stage' }, cardImg));
-  skillBox = el('div', { class: 'skill', hidden: 'hidden' });
+  skillBox = el('div', { class: 'skill off' });
   holdBtn = null;
   if (!ui.drawn) {
     wrap.push(el('button', { class: 'pri', onclick: function () { ui.drawn = true; lsSet('vkd-' + V.code, '1'); lastCardKey = null; render(); } }, 'Изтегли карта'));
@@ -260,9 +261,9 @@ function paintCard() {
   var show = !!(ui.drawn && ui.revealed && V && V.me && V.me.role);
   cardImg.src = show ? faceUrl(V.me.role) : 'assets/cards/back.webp';
   if (holdBtn) holdBtn.textContent = show ? LBL_REL : LBL_HOLD;
-  skillBox.hidden = !show;
-  skillBox.textContent = '';
-  if (show) { var r = R(V.me.role); skillBox.appendChild(el('p', { class: 'tm' }, r.name + ' · ' + r.team)); skillBox.appendChild(el('p', {}, r.action)); }
+  skillBox.classList.toggle('off', !show);
+  if (show) {
+    skillBox.textContent = ''; var r = R(V.me.role); skillBox.appendChild(el('p', { class: 'tm' }, r.name + ' · ' + r.team)); skillBox.appendChild(el('p', {}, r.action)); }
 }
 function setReveal(v) {
   if (ui.revealed === v) return;
