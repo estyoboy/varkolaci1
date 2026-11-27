@@ -2,7 +2,7 @@
 const http = require('http');
 const assert = require('assert');
 const { server, T, rooms } = require('./server.js');
-Object.assign(T, { roles: 1, morning: 1, voteResult: 1, witch: 3, hunter: 3, shot: 1 });
+Object.assign(T, { roles: 1, morning: 1, voteResult: 1, potion: 3, hades: 3, shot: 1 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let base;
 function post(path, body) {
@@ -53,25 +53,25 @@ const phase = (g) => g.cs[0].state.phase;
 
   // ---- Тест 1: Купидон влюбва селянин + Ловец; върколаците ядат селянина -> Ловецът умира от мъка и стреля.
   {
-    const g = await setup(['werewolf', 'werewolf', 'seer', 'healer', 'hunter', 'witch', 'cupid', 'villager', 'mayor'], { hunterRule: 'any' });
-    const W1 = g.by('werewolf'), W2 = g.by('werewolf', 1), V = g.by('villager'), H = g.by('hunter');
-    await g.by('cupid').must('night', { targets: [V.id(), H.id()] });
+    const g = await setup(['titan', 'titan', 'apollo', 'athena', 'hades', 'hera', 'aphrodite', 'god', 'zeus'], { hadesRule: 'any' });
+    const W1 = g.by('titan'), W2 = g.by('titan', 1), V = g.by('god'), H = g.by('hades');
+    await g.by('aphrodite').must('night', { targets: [V.id(), H.id()] });
     await sleep(50);
     assert.equal(V.state.lover, H.name); assert.equal(H.state.lover, V.name);
     assert.ok(!W1.state.lover);
     await W1.must('night', { target: V.id() }); await W2.must('night', { target: V.id() });
-    await g.by('seer').must('night', { target: W1.id() });
-    await g.by('healer').must('night', { target: g.by('seer').id() });
-    await waitFor(() => phase(g) === 'witch', 4000, 'witch');
-    assert.equal(g.by('witch').state.witch.victim.name, V.name);
-    assert.ok(!W1.state.witch, 'others do not get witch info');
-    await g.by('witch').must('witch', { save: false, poison: null });
+    await g.by('apollo').must('night', { target: W1.id() });
+    await g.by('athena').must('night', { target: g.by('apollo').id() });
+    await waitFor(() => phase(g) === 'potion', 4000, 'hera');
+    assert.equal(g.by('hera').state.hera.victim.name, V.name);
+    assert.ok(!W1.state.hera, 'others do not get witch info');
+    await g.by('hera').must('potion', { save: false, poison: null });
     await waitFor(() => phase(g) === 'morning');
     const ds = g.cs[0].state.morning.deaths.map((d) => d.name + ':' + d.cause);
     console.log('T1 morning', ds);
     assert.deepEqual(ds, [V.name + ':night', H.name + ':love']);
-    await waitFor(() => phase(g) === 'hunter', 3000, 'hunter');
-    assert.equal(g.cs[0].state.hunter.name, H.name);
+    await waitFor(() => phase(g) === 'hades', 3000, 'hades');
+    assert.equal(g.cs[0].state.hades.name, H.name);
     assert.equal((await W1.act('shoot', { target: W2.id() })).status, 400);
     await H.must('shoot', { target: W1.id() });
     await waitFor(() => phase(g) === 'shot');
@@ -83,27 +83,27 @@ const phase = (g) => g.cs[0].state.phase;
     for (const c of g.cs) if (c.state.me.alive) await c.must('ready');
     await waitFor(() => phase(g) === 'vote');
     const alive = g.cs.filter((c) => c.state.me.alive); // W2, seer, healer, witch, cupid, mayor = 6
-    const M = g.by('mayor'), S = g.by('seer');
+    const M = g.by('zeus'), S = g.by('apollo');
     // 3 гласа за W2 (вкл. кмета), 3 за seer
-    const plan = new Map([[M, W2], [S, W2], [g.by('healer'), W2], [W2, S], [g.by('witch'), S], [g.by('cupid'), S]]);
+    const plan = new Map([[M, W2], [S, W2], [g.by('athena'), W2], [W2, S], [g.by('hera'), S], [g.by('aphrodite'), S]]);
     assert.equal(alive.length, 6);
     for (const [c, t] of plan) await c.must('vote', { target: t.id() });
     await waitFor(() => phase(g) === 'voteResult');
     const vr = g.cs[0].state.voteReveal;
-    assert.equal(vr.mayorBreak, true); assert.equal(vr.out.name, W2.name);
+    assert.equal(vr.zeusBreak, true); assert.equal(vr.out.name, W2.name);
     await waitFor(() => phase(g) === 'end');
-    assert.equal(g.cs[0].state.winner, 'village');
+    assert.equal(g.cs[0].state.winner, 'gods');
     console.log('T2 ok: mayor tie-break, village wins');
   }
 
   // ---- Тест 3: Шапчицата е защитена при жив Ловец; вещицата трови Ловеца -> защитата пада.
   {
-    const g = await setup(['werewolf', 'rrh', 'hunter', 'witch', 'villager', 'villager']);
-    const W = g.by('werewolf'), R = g.by('rrh'), H = g.by('hunter'), Wi = g.by('witch');
+    const g = await setup(['titan', 'demeter', 'hades', 'hera', 'god', 'god']);
+    const W = g.by('titan'), R = g.by('demeter'), H = g.by('hades'), Wi = g.by('hera');
     await W.must('night', { target: R.id() });
-    await waitFor(() => phase(g) === 'witch');
-    assert.equal(Wi.state.witch.victim, null, 'rrh protected -> witch sees no victim');
-    await Wi.must('witch', { poison: H.id() });
+    await waitFor(() => phase(g) === 'potion');
+    assert.equal(Wi.state.hera.victim, null, 'rrh protected -> witch sees no victim');
+    await Wi.must('potion', { poison: H.id() });
     await waitFor(() => phase(g) === 'morning');
     const ds = g.cs[0].state.morning.deaths.map((d) => d.name);
     console.log('T3 morning', ds);
@@ -115,49 +115,62 @@ const phase = (g) => g.cs[0].state.phase;
   }
   // ---- Тест 4: Шапчица оцелява; вещица спасява жертва
   {
-    const g = await setup(['werewolf', 'rrh', 'hunter', 'witch', 'villager', 'villager']);
-    const W = g.by('werewolf'), R = g.by('rrh');
+    const g = await setup(['titan', 'demeter', 'hades', 'hera', 'god', 'god']);
+    const W = g.by('titan'), R = g.by('demeter');
     await W.must('night', { target: R.id() });
-    await waitFor(() => phase(g) === 'witch');
-    await g.by('witch').must('witch', {});
+    await waitFor(() => phase(g) === 'potion');
+    await g.by('hera').must('potion', {});
     await waitFor(() => phase(g) === 'morning');
     assert.equal(g.cs[0].state.morning.deaths.length, 0);
     await waitFor(() => phase(g) === 'day');
     for (const c of g.cs) await c.must('ready');
     await waitFor(() => phase(g) === 'vote');
-    for (const c of g.cs) await c.must('vote', { target: (c === g.by('villager') ? g.by('villager', 1) : g.by('villager')).id() });
+    for (const c of g.cs) await c.must('vote', { target: (c === g.by('god') ? g.by('god', 1) : g.by('god')).id() });
     await waitFor(() => phase(g) === 'night', 5000, 'night2');
-    const V2 = g.by('villager', 1);
+    const V2 = g.by('god', 1);
     await W.must('night', { target: V2.id() });
-    await waitFor(() => phase(g) === 'witch');
-    assert.equal(g.by('witch').state.witch.victim.name, V2.name);
-    await g.by('witch').must('witch', { save: true });
+    await waitFor(() => phase(g) === 'potion');
+    assert.equal(g.by('hera').state.hera.victim.name, V2.name);
+    await g.by('hera').must('potion', { save: true });
     await waitFor(() => phase(g) === 'morning');
     assert.equal(g.cs[0].state.morning.deaths.length, 0);
     assert.equal(g.room.potions.heal, false);
     console.log('T4 ok: rrh survives, witch save');
   }
-  // ---- Тест 5: влюбени от различни отбори остават последни
+  // ---- Тест 5: тиха първа нощ при 4 души; свързани от различни отбори остават последни
   {
-    const g = await setup(['werewolf', 'cupid', 'villager', 'villager']);
-    const W = g.by('werewolf'), C = g.by('cupid'), V1 = g.by('villager'), V2 = g.by('villager', 1);
+    const g = await setup(['titan', 'aphrodite', 'god', 'god']);
+    const W = g.by('titan'), C = g.by('aphrodite'), V1 = g.by('god'), V2 = g.by('god', 1);
+    assert.equal((await W.act('night', { target: V2.id() })).status, 400, 'quiet first night');
     await C.must('night', { targets: [W.id(), V1.id()] });
-    await W.must('night', { target: V2.id() });
+    await waitFor(() => phase(g) === 'morning', 5000);
+    assert.equal(g.cs[0].state.morning.deaths.length, 0);
+    assert.equal(g.cs[0].state.morning.quietNight, true);
     await waitFor(() => phase(g) === 'day', 5000);
-    // 3 живи: W, C, V1 -> вот за C
-    for (const c of g.cs) if (c.state.me.alive) await c.must('ready');
+    for (const c of g.cs) await c.must('ready');
     await waitFor(() => phase(g) === 'vote');
-    await W.must('vote', { target: C.id() }); await V1.must('vote', { target: C.id() }); await C.must('vote', { target: W.id() });
-    await waitFor(() => phase(g) === 'end');
+    await W.must('vote', { target: V2.id() }); await V1.must('vote', { target: V2.id() }); await C.must('vote', { target: V2.id() }); await V2.must('vote', { target: W.id() });
+    await waitFor(() => phase(g) === 'night', 5000);
+    await W.must('night', { target: C.id() });
+    await waitFor(() => phase(g) === 'end', 6000);
     assert.equal(g.cs[0].state.winner, 'lovers');
-    console.log('T5 ok: lovers win');
+    console.log('T5 ok: quiet first night + lovers win');
+  }
+  // ---- Тест 7: Аполон вижда само Титан / не е Титан
+  {
+    const g = await setup(['titan', 'apollo', 'god', 'god', 'god', 'god', 'god']);
+    await g.by('apollo').must('night', { target: g.by('titan').id() });
+    await sleep(50);
+    const r = g.by('apollo').state.apolloResults[0];
+    assert.equal(r.titan, true); assert.ok(!('role' in r), 'no full role');
+    console.log('T7 ok: apollo yes/no');
   }
   // ---- Тест 6: правило по подразбиране — изгонен Ловец не стреля, изяден Ловец стреля
   {
-    const g = await setup(['werewolf', 'hunter', 'villager', 'villager', 'villager', 'seer']);
-    const W = g.by('werewolf'), H = g.by('hunter'), V = g.by('villager');
+    const g = await setup(['titan', 'hades', 'god', 'god', 'god', 'apollo']);
+    const W = g.by('titan'), H = g.by('hades'), V = g.by('god');
     await W.must('night', { target: V.id() });
-    await g.by('seer').must('night', { target: V.id() });
+    await g.by('apollo').must('night', { target: V.id() });
     await waitFor(() => phase(g) === 'day', 5000);
     for (const c of g.cs) if (c.state.me.alive) await c.must('ready');
     await waitFor(() => phase(g) === 'vote');
@@ -169,13 +182,13 @@ const phase = (g) => g.cs[0].state.phase;
     console.log('T6a ok: voted hunter no shot');
   }
   {
-    const g = await setup(['werewolf', 'hunter', 'villager', 'villager', 'villager', 'seer']);
-    await g.by('werewolf').must('night', { target: g.by('hunter').id() });
-    await g.by('seer').must('night', { target: g.by('villager').id() });
-    await waitFor(() => phase(g) === 'hunter', 5000);
-    await g.by('hunter').must('shoot', { target: g.by('werewolf').id() });
+    const g = await setup(['titan', 'hades', 'god', 'god', 'god', 'apollo']);
+    await g.by('titan').must('night', { target: g.by('hades').id() });
+    await g.by('apollo').must('night', { target: g.by('god').id() });
+    await waitFor(() => phase(g) === 'hades', 5000);
+    await g.by('hades').must('shoot', { target: g.by('titan').id() });
     await waitFor(() => phase(g) === 'end', 5000);
-    assert.equal(g.cs[0].state.winner, 'village');
+    assert.equal(g.cs[0].state.winner, 'gods');
     console.log('T6b ok: eaten hunter shoots, village wins');
   }
   console.log('ALL OK');

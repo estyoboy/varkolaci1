@@ -1,5 +1,6 @@
-// Върколаци — автоматична онлайн игра
+// Богове срещу Титани (работно име) — автоматична онлайн игра
 // Сървър без външни библиотеки: Node http + Server-Sent Events.
+// Сървърът праща кодове и данни, а не готов текст — клиентът ги показва на BG или EN.
 'use strict';
 
 const http = require('http');
@@ -13,45 +14,45 @@ const PUBLIC = path.resolve(process.env.WWW_DIR || path.join(__dirname, '..', 'a
 const classic = require('./classic.js');
 
 // ---------------------------------------------------------------- роли
-// value = стойност от правилата (+ помага на селото, − на върколаците)
+// value = работна стойност за баланс (+ помага на Боговете, − на Титаните); ще се уточни с тестови партии.
 const ROLES = {
-  werewolf: { name: 'Върколак', team: 'wolves', value: -6 },
-  villager: { name: 'Селянин', team: 'village', value: 1 },
-  seer: { name: 'Гадателка', team: 'village', value: 7 },
-  healer: { name: 'Лечител', team: 'village', value: 3 },
-  hunter: { name: 'Ловец', team: 'village', value: 3 },
-  witch: { name: 'Вещица', team: 'village', value: 5 },
-  cupid: { name: 'Купидон', team: 'village', value: -2 },
-  rrh: { name: 'Червената шапчица', team: 'village', value: 3 },
-  mayor: { name: 'Кмет', team: 'village', value: 2 },
+  titan: { team: 'titans', value: -6 },
+  god: { team: 'gods', value: 1 },
+  apollo: { team: 'gods', value: 7 }, //    всяка нощ проверява дали играч е Титан
+  athena: { team: 'gods', value: 3 }, //    всяка нощ пази един играч (не същия две нощи подред)
+  hades: { team: 'gods', value: 3 }, //     при отпадане посочва още един
+  hera: { team: 'gods', value: 5 }, //      лечебна и отровна отвара, по веднъж
+  aphrodite: { team: 'gods', value: -2 }, // свързва двама през първата нощ
+  demeter: { team: 'gods', value: 3 }, //   защитена от Титаните, докато Хадес е жив
+  zeus: { team: 'gods', value: 2 }, //      решава равенство при вот
 };
 // Ред на важност — при ръчен избор, ако картите са повече от играчите, отпадат отзад напред.
-const SPECIALS = ['seer', 'healer', 'hunter', 'witch', 'cupid', 'rrh', 'mayor'];
+const SPECIALS = ['apollo', 'athena', 'hades', 'hera', 'aphrodite', 'demeter', 'zeus'];
 
-// Автоматичен състав по брой играчи (останалите са Селяни).
-// Балансиран по стойностите от правилата: сбор около 0 до +3.
+// Автоматичен състав по брой играчи (останалите са обикновени Богове).
 const PRESETS = {
-  4: { wolves: 1, roles: ['seer'] }, //                                         +3
-  5: { wolves: 1, roles: ['seer'] }, //                                         +4
-  6: { wolves: 1, roles: ['seer', 'cupid'] }, //                                +2
-  7: { wolves: 2, roles: ['seer', 'healer'] }, //                               +1
-  8: { wolves: 2, roles: ['seer', 'healer', 'hunter', 'cupid'] }, //            +1
-  9: { wolves: 2, roles: ['seer', 'healer', 'hunter', 'cupid', 'mayor'] }, //   +3
-  10: { wolves: 3, roles: ['seer', 'witch', 'healer', 'hunter', 'cupid'] }, //  0
-  11: { wolves: 3, roles: ['seer', 'witch', 'hunter', 'cupid', 'mayor'] }, //   0 (примерът от правилата)
-  12: { wolves: 3, roles: ['seer', 'witch', 'hunter', 'rrh', 'cupid', 'mayor'] }, // +3
-  13: { wolves: 4, roles: SPECIALS }, //                                        −1
-  14: { wolves: 4, roles: SPECIALS }, //                                         0
-  15: { wolves: 4, roles: SPECIALS }, //                                        +1
-  16: { wolves: 4, roles: SPECIALS }, //                                        +2
+  4: { titans: 1, roles: ['apollo'] },
+  5: { titans: 1, roles: ['apollo'] },
+  6: { titans: 1, roles: ['apollo', 'aphrodite'] },
+  7: { titans: 2, roles: ['apollo', 'athena'] },
+  8: { titans: 2, roles: ['apollo', 'athena', 'hades', 'aphrodite'] },
+  9: { titans: 2, roles: ['apollo', 'athena', 'hades', 'aphrodite', 'zeus'] },
+  10: { titans: 3, roles: ['apollo', 'hera', 'athena', 'hades', 'aphrodite'] },
+  11: { titans: 3, roles: ['apollo', 'hera', 'hades', 'aphrodite', 'zeus'] },
+  12: { titans: 3, roles: ['apollo', 'hera', 'hades', 'demeter', 'aphrodite', 'zeus'] },
+  13: { titans: 4, roles: SPECIALS },
+  14: { titans: 4, roles: SPECIALS },
+  15: { titans: 4, roles: SPECIALS },
+  16: { titans: 4, roles: SPECIALS },
 };
 
 const MIN_PLAYERS = 4;
-const MAX_PLAYERS = 16;
-const T = { roles: 25, morning: 9, voteResult: 10, witch: 30, hunter: 30, shot: 8 }; // секунди
+const MAX_PLAYERS = 16; // мащабирането до 80 е следващ етап
+const QUIET_FIRST_NIGHT_MAX = 5; // при до 5 играчи Титаните не нападат първата нощ (решение 7А)
+const T = { roles: 25, morning: 9, voteResult: 10, potion: 30, hades: 30, shot: 8 }; // секунди
 const CHAT_LIMIT = 200;
 
-const maxWolves = (n) => Math.max(1, Math.floor((Math.max(n, MIN_PLAYERS) - 1) / 2));
+const maxTitans = (n) => Math.max(1, Math.floor((Math.max(n, MIN_PLAYERS) - 1) / 2));
 const preset = (n) => PRESETS[Math.min(MAX_PLAYERS, Math.max(MIN_PLAYERS, n))];
 
 // ---------------------------------------------------------------- стаи
@@ -73,10 +74,10 @@ function createRoom(host) {
   const room = {
     code: newCode(), hostId: host.id, players: [host], touchedAt: Date.now(),
     settings: {
-      mode: 'auto', wolves: 2,
-      roles: { seer: true, healer: true, hunter: true, witch: false, cupid: false, rrh: false, mayor: false },
+      mode: 'auto', titans: 2,
+      roles: { apollo: true, athena: true, hades: true, hera: false, aphrodite: false, demeter: false, zeus: false },
       dayTime: 120, nightTime: 45, voteTime: 40,
-      hunterRule: 'wolves', // 'wolves' = стреля само ако го изядат върколаците; 'any' = при всяка смърт (по правилата)
+      hadesRule: 'titans', // 'titans' = само ако го нападнат Титаните (решение 1Б); 'any' = при всяко отпадане
     },
   };
   resetGame(room);
@@ -88,22 +89,22 @@ function resetGame(room) {
   room.phase = 'lobby';
   room.phaseEndsAt = null;
   room.round = 0;
-  room.chat = { day: [], wolves: [], dead: [] };
+  room.chat = { day: [], titans: [], dead: [] };
   room.log = [];
   room.night = null;
-  room.lastHeal = null;
+  room.lastProtect = null;
   room.votes = {};
   room.voteReveal = null;
   room.morning = null;
   room.shot = null;
   room.winner = null;
   room.ready = new Set();
-  room.seerResults = {};
+  room.apolloResults = {};
   room.composition = null;
   room.lovers = null;
   room.potions = { heal: true, poison: true };
-  room.hunterQueue = [];
-  room.hunterId = null;
+  room.hadesQueue = [];
+  room.hadesId = null;
   room.after = null;
   clearTimeout(room.timer);
   for (const p of room.players) { p.alive = true; p.role = null; }
@@ -111,13 +112,12 @@ function resetGame(room) {
 
 const player = (room, id) => room.players.find((p) => p.id === id);
 const alive = (room) => room.players.filter((p) => p.alive);
-const aliveWolves = (room) => alive(room).filter((p) => p.role === 'werewolf');
+const aliveTitans = (room) => alive(room).filter((p) => p.role === 'titan');
 const aliveRole = (room, role) => alive(room).find((p) => p.role === role);
 const loverOf = (room, id) => (room.lovers && room.lovers.includes(id) ? room.lovers.find((x) => x !== id) : null);
 
-function addLog(room, icon, title, text) {
-  room.log.push({ icon, title, text, t: Date.now() });
-}
+// Дневникът пази събития като данни; клиентът ги превежда.
+function addLog(room, e) { room.log.push({ ...e, t: Date.now() }); }
 
 function pushChat(room, channel, from, text) {
   const list = room.chat[channel];
@@ -129,21 +129,21 @@ function pushChat(room, channel, from, text) {
 function composition(room) {
   const n = room.players.length;
   const s = room.settings;
-  let wolves; let specials;
+  let titans; let specials;
   if (s.mode === 'auto') {
     const p = preset(n);
-    wolves = p.wolves; specials = [...p.roles];
+    titans = p.titans; specials = [...p.roles];
   } else {
-    wolves = Math.max(1, Math.min(s.wolves | 0, maxWolves(n)));
+    titans = Math.max(1, Math.min(s.titans | 0, maxTitans(n)));
     specials = SPECIALS.filter((r) => s.roles[r]);
   }
-  if (!specials.includes('hunter')) specials = specials.filter((r) => r !== 'rrh'); // Шапчицата иска Ловец
-  while (wolves + specials.length > n && specials.length) {
+  if (!specials.includes('hades')) specials = specials.filter((r) => r !== 'demeter'); // Деметра иска Хадес
+  while (titans + specials.length > n && specials.length) {
     specials.pop();
-    if (!specials.includes('hunter')) specials = specials.filter((r) => r !== 'rrh');
+    if (!specials.includes('hades')) specials = specials.filter((r) => r !== 'demeter');
   }
-  const roles = [...Array(Math.min(wolves, n)).fill('werewolf'), ...specials];
-  while (roles.length < n) roles.push('villager');
+  const roles = [...Array(Math.min(titans, n)).fill('titan'), ...specials];
+  while (roles.length < n) roles.push('god');
   return roles;
 }
 function countRoles(roles) {
@@ -152,20 +152,17 @@ function countRoles(roles) {
   return c;
 }
 const balance = (roles) => roles.reduce((s, r) => s + ROLES[r].value, 0);
-function compText(c) {
-  return ['werewolf', ...SPECIALS, 'villager'].filter((r) => c[r]).map((r) => `${ROLES[r].name}${c[r] > 1 ? ' ×' + c[r] : ''}`).join(', ');
-}
 
-// ---------------------------------------------------------------- смърт и вериги
-// Убива играч и всички последствия: влюбеният умира от мъка, Ловецът чака изстрел.
+// ---------------------------------------------------------------- отпадане и вериги
+// Всеки отпада веднъж. Свързаният от Афродита отпада веднага; Хадес чака своя ход.
+// Навън причината „Титани“ и „отрова“ се показва еднакво — „през нощта“.
 function kill(room, p, cause, deaths) {
   if (!p || !p.alive) return;
   p.alive = false;
-  // Навън не издаваме дали е от върколаци или от отрова.
-  deaths.push({ id: p.id, name: p.name, role: p.role, cause: cause === 'wolves' || cause === 'poison' ? 'night' : cause });
-  const how = { love: 'Почина от мъка по любимия си.', shot: 'Застрелян от Ловеца.', vote: 'Изгонен с гласуване.', wolves: 'През нощта.', poison: 'През нощта.' }[cause] || '';
-  addLog(room, cause === 'vote' ? 'vote' : 'death', `${p.name} отпадна`, `${how} Беше ${ROLES[p.role].name}.`);
-  if (p.role === 'hunter' && (room.settings.hunterRule === 'any' || cause === 'wolves')) room.hunterQueue.push(p.id);
+  const pub = cause === 'titans' || cause === 'poison' ? 'night' : cause;
+  deaths.push({ id: p.id, name: p.name, role: p.role, cause: pub });
+  addLog(room, { e: 'death', name: p.name, role: p.role, cause: pub });
+  if (p.role === 'hades' && (room.settings.hadesRule === 'any' || cause === 'titans')) room.hadesQueue.push(p.id);
   const l = loverOf(room, p.id);
   if (l) kill(room, player(room, l), 'love', deaths);
 }
@@ -184,9 +181,9 @@ function onTimeout(room) {
   switch (room.phase) {
     case 'roles': return startNight(room);
     case 'night': return endNightMain(room);
-    case 'witch': return resolveNight(room);
+    case 'potion': return resolveNight(room);
     case 'morning': case 'voteResult': case 'shot': return afterAnnouncement(room);
-    case 'hunter': return resolveShot(room, null);
+    case 'hades': return resolveShot(room, null);
     case 'day': return startVote(room);
     case 'vote': return resolveVote(room);
   }
@@ -199,34 +196,38 @@ function startGame(room) {
   room.balance = balance(roles);
   room.ready = new Set();
   room.round = 0;
-  addLog(room, 'start', 'Играта започна', `${room.players.length} играчи: ${compText(room.composition)}.`);
+  addLog(room, { e: 'start', n: room.players.length, comp: room.composition });
   setPhase(room, 'roles', T.roles);
 }
 
 function startNight(room) {
   room.round += 1;
-  room.night = { wolfVotes: {}, seer: null, heal: null, cupid: false, witchDone: false, save: false, poison: null };
+  room.night = {
+    titanVotes: {}, apollo: null, protect: null, aphrodite: false, potionDone: false, save: false, poison: null,
+    quiet: room.round === 1 && room.players.length <= QUIET_FIRST_NIGHT_MAX,
+  };
   room.ready = new Set();
-  addLog(room, 'night', `Нощ ${room.round}`, 'Селото заспа.');
+  addLog(room, { e: 'night', r: room.round });
   setPhase(room, 'night', room.settings.nightTime);
 }
 
-const cupidActs = (room) => room.round === 1 && !room.lovers && !!aliveRole(room, 'cupid');
+const aphroditeActs = (room) => room.round === 1 && !room.lovers && !!aliveRole(room, 'aphrodite');
 
 function nightDone(room) {
   const n = room.night;
-  if (aliveWolves(room).some((w) => !n.wolfVotes[w.id])) return false;
-  if (aliveRole(room, 'seer') && !n.seer) return false;
-  if (aliveRole(room, 'healer') && !n.heal) return false;
-  if (cupidActs(room) && !n.cupid) return false;
+  if (!n.quiet && aliveTitans(room).some((w) => !n.titanVotes[w.id])) return false;
+  if (aliveRole(room, 'apollo') && !n.apollo) return false;
+  if (aliveRole(room, 'athena') && !n.protect) return false;
+  if (aphroditeActs(room) && !n.aphrodite) return false;
   return true;
 }
 
-// Мнозинство сред върколаците; при равенство между водещите — жребий.
-function wolfTarget(room) {
+// Мнозинство сред Титаните; при равенство между водещите — жребий.
+function titanTarget(room) {
+  if (room.night.quiet) return null;
   const tally = {};
-  for (const w of aliveWolves(room)) {
-    const t = room.night.wolfVotes[w.id];
+  for (const w of aliveTitans(room)) {
+    const t = room.night.titanVotes[w.id];
     if (t) tally[t] = (tally[t] || 0) + 1;
   }
   const entries = Object.entries(tally);
@@ -235,46 +236,46 @@ function wolfTarget(room) {
   return pickRandom(entries.filter((e) => e[1] === top).map((e) => e[0]));
 }
 
-// Жертвата, ако никой не я спаси (Лечител / Шапчица). poisonId — кого трови Вещицата.
+// Жертвата, ако никой не я спаси: Атина → Деметра (Хадес жив и не отровен тази нощ).
 function pendingVictim(room, poisonId) {
   const n = room.night;
   const v = n.target && player(room, n.target);
   if (!v || !v.alive) return null;
-  if (n.heal === v.id) return null;
-  if (v.role === 'rrh') {
-    const h = aliveRole(room, 'hunter');
-    if (h && h.id !== poisonId) return null; // Ловецът е жив и не умира тази нощ
+  if (n.protect === v.id) return null;
+  if (v.role === 'demeter') {
+    const h = aliveRole(room, 'hades');
+    if (h && h.id !== poisonId) return null;
   }
   return v;
 }
 
 function endNightMain(room) {
   if (room.phase !== 'night') return;
-  room.night.target = wolfTarget(room);
-  const w = aliveRole(room, 'witch');
-  if (w && (room.potions.heal || room.potions.poison)) return setPhase(room, 'witch', T.witch);
+  room.night.target = titanTarget(room);
+  const h = aliveRole(room, 'hera');
+  if (h && (room.potions.heal || room.potions.poison)) return setPhase(room, 'potion', T.potion);
   resolveNight(room);
 }
 
 function resolveNight(room) {
-  if (room.phase !== 'night' && room.phase !== 'witch') return;
+  if (room.phase !== 'night' && room.phase !== 'potion') return;
   const n = room.night;
-  if (n.target === undefined) n.target = wolfTarget(room);
-  room.lastHeal = aliveRole(room, 'healer') ? n.heal : null;
+  if (n.target === undefined) n.target = titanTarget(room);
+  room.lastProtect = aliveRole(room, 'athena') ? n.protect : null;
   const deaths = [];
   const victim = pendingVictim(room, n.poison);
-  if (victim && !(n.save && room.potions.heal)) kill(room, victim, 'wolves', deaths);
+  if (victim && !(n.save && room.potions.heal)) kill(room, victim, 'titans', deaths);
   if (n.save) room.potions.heal = false;
   if (n.poison) { room.potions.poison = false; kill(room, player(room, n.poison), 'poison', deaths); }
-  if (!deaths.length) addLog(room, 'dawn', 'Сутрин', 'Никой не отпадна тази нощ.');
-  room.morning = { round: room.round, deaths };
+  if (!deaths.length) addLog(room, { e: 'quiet', r: room.round });
+  room.morning = { round: room.round, deaths, quietNight: n.quiet };
   room.after = 'day';
   setPhase(room, 'morning', T.morning);
 }
 
 function startDay(room) {
   room.ready = new Set();
-  addLog(room, 'day', `Ден ${room.round}`, 'Селото обсъжда.');
+  addLog(room, { e: 'day', r: room.round });
   setPhase(room, 'day', room.settings.dayTime);
 }
 
@@ -283,7 +284,7 @@ function startVote(room) {
   setPhase(room, 'vote', room.settings.voteTime);
 }
 
-// Мнозинство от гласовете. При равенство: гласът на живия Кмет решава, ако е за някой от водещите; иначе никой не отпада.
+// Мнозинство. При равенство решава гласът на живия Зевс, ако е за някой от равните; иначе никой не отпада.
 function resolveVote(room) {
   if (room.phase !== 'vote') return;
   const tally = {};
@@ -291,23 +292,23 @@ function resolveVote(room) {
     if (player(room, voter)?.alive) tally[target] = (tally[target] || 0) + 1;
   }
   const entries = Object.entries(tally).sort((a, b) => b[1] - a[1]);
-  let out = null; let tie = false; let mayorBreak = false;
+  let out = null; let tie = false; let zeusBreak = false;
   if (entries.length) {
     const top = entries[0][1];
     const leaders = entries.filter((e) => e[1] === top).map((e) => e[0]);
     if (leaders.length === 1) out = player(room, leaders[0]);
     else {
-      const mayor = aliveRole(room, 'mayor');
-      const mv = mayor && room.votes[mayor.id];
-      if (mv && leaders.includes(mv)) { out = player(room, mv); mayorBreak = true; } else tie = true;
+      const z = aliveRole(room, 'zeus');
+      const zv = z && room.votes[z.id];
+      if (zv && leaders.includes(zv)) { out = player(room, zv); zeusBreak = true; } else tie = true;
     }
   }
   const votes = Object.entries(room.votes).map(([v, t]) => ({ voter: player(room, v).name, target: player(room, t).name }));
   const deaths = [];
   if (out) kill(room, out, 'vote', deaths);
-  else addLog(room, 'vote', 'Гласуване', tie ? 'Равенство — никой не отпада.' : 'Никой не беше изгонен.');
+  else addLog(room, { e: 'voteNone', tie });
   room.voteReveal = {
-    round: room.round, votes, tie, mayorBreak, deaths,
+    round: room.round, votes, tie, zeusBreak, deaths,
     tally: entries.map(([id, c]) => ({ name: player(room, id).name, count: c })),
     out: out ? { id: out.id, name: out.name, role: out.role } : null,
   };
@@ -315,44 +316,43 @@ function resolveVote(room) {
   setPhase(room, 'voteResult', T.voteResult);
 }
 
-function startHunter(room) {
-  room.hunterId = room.hunterQueue.shift();
-  setPhase(room, 'hunter', T.hunter);
+function startHades(room) {
+  room.hadesId = room.hadesQueue.shift();
+  setPhase(room, 'hades', T.hades);
 }
 
 function resolveShot(room, targetId) {
-  if (room.phase !== 'hunter') return;
-  const h = player(room, room.hunterId);
+  if (room.phase !== 'hades') return;
+  const h = player(room, room.hadesId);
   const deaths = [];
   const t = targetId && player(room, targetId);
   if (t && t.alive) kill(room, t, 'shot', deaths);
-  else addLog(room, 'shot', 'Ловецът', `${h.name} не стреля.`);
-  room.shot = { hunter: h.name, target: t ? { id: t.id, name: t.name, role: t.role } : null, deaths };
-  room.hunterId = null;
+  else addLog(room, { e: 'shotNone', name: h.name });
+  room.shot = { hades: h.name, target: t ? { id: t.id, name: t.name, role: t.role } : null, deaths };
+  room.hadesId = null;
   setPhase(room, 'shot', T.shot);
 }
 
 function checkWinner(room) {
   const al = alive(room);
-  const wolves = al.filter((p) => p.role === 'werewolf').length;
+  const titans = al.filter((p) => p.role === 'titan').length;
   if (room.lovers && al.length === 2 && room.lovers.every((id) => player(room, id).alive)) {
     const [a, b] = room.lovers.map((id) => player(room, id));
-    if ((a.role === 'werewolf') !== (b.role === 'werewolf')) return 'lovers';
+    if ((a.role === 'titan') !== (b.role === 'titan')) return 'lovers';
   }
-  if (wolves === 0) return 'village';
-  if (wolves >= al.length - wolves) return 'wolves';
+  if (titans === 0) return 'gods';
+  if (titans >= al.length - titans) return 'titans'; // решение 2А
   return null;
 }
 
-// След всяко обявяване: първо изстрели на Ловец, после проверка за победа, после следващата фаза.
+// След всяко обявяване: първо ходът на Хадес, после проверка за победа, после следващата фаза.
 function afterAnnouncement(room) {
   const w = checkWinner(room);
-  if (room.hunterQueue.length && w !== 'village' && alive(room).length > 0) return startHunter(room);
-  room.hunterQueue = [];
+  if (room.hadesQueue.length && w !== 'gods' && alive(room).length > 0) return startHades(room);
+  room.hadesQueue = [];
   if (w) {
     room.winner = w;
-    const title = { village: 'Селото печели', wolves: 'Върколаците печелят', lovers: 'Влюбените печелят' }[w];
-    addLog(room, 'end', title, '');
+    addLog(room, { e: 'end', winner: w });
     return setPhase(room, 'end', 0);
   }
   return room.after === 'night' ? startNight(room) : startDay(room);
@@ -362,7 +362,7 @@ function afterAnnouncement(room) {
 function viewFor(room, me) {
   const ended = room.phase === 'end';
   const inGame = room.phase !== 'lobby';
-  const isWolf = me.role === 'werewolf';
+  const isTitan = me.role === 'titan';
   const comp = room.composition ? null : composition(room);
   const v = {
     serverNow: Date.now(),
@@ -375,7 +375,9 @@ function viewFor(room, me) {
     composition: room.composition || countRoles(comp),
     balance: room.composition ? room.balance : balance(comp),
     minPlayers: MIN_PLAYERS,
-    maxWolves: maxWolves(room.players.length),
+    maxPlayers: MAX_PLAYERS,
+    maxTitans: maxTitans(room.players.length),
+    values: Object.fromEntries(Object.entries(ROLES).map(([k, r]) => [k, r.value])),
     me: {
       id: me.id, name: me.name, alive: me.alive, isHost: room.hostId === me.id,
       role: inGame ? me.role : null,
@@ -384,7 +386,7 @@ function viewFor(room, me) {
     players: room.players.map((p) => ({
       id: p.id, name: p.name, alive: p.alive, connected: p.connected > 0,
       isHost: room.hostId === p.id,
-      role: (ended || (!p.alive && inGame) || p.id === me.id || (isWolf && p.role === 'werewolf' && inGame)) ? p.role : null,
+      role: (ended || (!p.alive && inGame) || p.id === me.id || (isTitan && p.role === 'titan' && inGame)) ? p.role : null,
       ready: room.ready.has(p.id),
       voted: room.phase === 'vote' ? !!room.votes[p.id] : undefined,
     })),
@@ -397,34 +399,34 @@ function viewFor(room, me) {
   };
   if (inGame) {
     v.chat.day = room.chat.day;
-    if (isWolf) v.chat.wolves = room.chat.wolves;
+    if (isTitan) v.chat.titans = room.chat.titans;
     if (!me.alive || ended) v.chat.dead = room.chat.dead;
     const l = loverOf(room, me.id);
     if (l) v.lover = player(room, l).name;
-    if (me.role === 'cupid' && room.lovers) v.lovers = room.lovers.map((id) => player(room, id).name);
-    if (ended && room.lovers) v.lovers = room.lovers.map((id) => player(room, id).name);
+    if ((me.role === 'aphrodite' || ended) && room.lovers) v.lovers = room.lovers.map((id) => player(room, id).name);
   }
   const n = room.night;
-  if ((room.phase === 'night' || room.phase === 'witch') && n) {
-    if (isWolf) {
-      v.wolfVotes = Object.fromEntries(Object.entries(n.wolfVotes).map(([w, t]) => [player(room, w).name, player(room, t).name]));
-      v.myPick = n.wolfVotes[me.id] || null;
+  if ((room.phase === 'night' || room.phase === 'potion') && n) {
+    v.quietNight = n.quiet;
+    if (isTitan) {
+      v.titanVotes = Object.fromEntries(Object.entries(n.titanVotes).map(([w, t]) => [player(room, w).name, player(room, t).name]));
+      v.myPick = n.titanVotes[me.id] || null;
     }
-    if (me.role === 'seer') v.myPick = n.seer;
-    if (me.role === 'healer') v.myPick = n.heal;
-    if (me.role === 'cupid') { v.cupidTurn = room.round === 1 && (cupidActs(room) || n.cupid); v.myPick = n.cupid ? 'done' : null; }
-    if (me.role === 'witch' && room.phase === 'witch') {
+    if (me.role === 'apollo') v.myPick = n.apollo;
+    if (me.role === 'athena') v.myPick = n.protect;
+    if (me.role === 'aphrodite') { v.aphroditeTurn = room.round === 1 && (aphroditeActs(room) || n.aphrodite); v.myPick = n.aphrodite ? 'done' : null; }
+    if (me.role === 'hera' && room.phase === 'potion') {
       const pv = pendingVictim(room, null);
-      v.witch = { heal: room.potions.heal, poison: room.potions.poison, victim: pv ? { id: pv.id, name: pv.name } : null, done: n.witchDone };
+      v.hera = { heal: room.potions.heal, poison: room.potions.poison, victim: pv ? { id: pv.id, name: pv.name } : null, done: n.potionDone };
     }
   }
-  if (me.role === 'witch' && inGame) v.potions = room.potions;
-  if (room.phase === 'hunter') {
-    const h = player(room, room.hunterId);
-    v.hunter = { id: h.id, name: h.name };
+  if (me.role === 'hera' && inGame) v.potions = room.potions;
+  if (room.phase === 'hades') {
+    const h = player(room, room.hadesId);
+    v.hades = { id: h.id, name: h.name };
   }
-  if (me.role === 'healer') v.lastHeal = room.lastHeal;
-  if (me.role === 'seer') v.seerResults = room.seerResults[me.id] || [];
+  if (me.role === 'athena') v.lastProtect = room.lastProtect;
+  if (me.role === 'apollo') v.apolloResults = room.apolloResults[me.id] || [];
   if (room.phase === 'vote') v.myVote = room.votes[me.id] || null;
   return v;
 }
@@ -443,38 +445,39 @@ function broadcast(room) {
 }
 
 // ---------------------------------------------------------------- действия
-function fail(msg) { const e = new Error(msg); e.user = true; throw e; }
+// Грешките са кодове; клиентът ги превежда (err.<код>).
+function fail(code) { const e = new Error(code); e.user = true; throw e; }
 
 function act(room, me, a) {
   const isHost = room.hostId === me.id;
   switch (a.type) {
     case 'settings': {
-      if (!isHost || room.phase !== 'lobby') fail('Само домакинът променя настройките.');
+      if (!isHost || room.phase !== 'lobby') fail('hostOnly');
       const s = room.settings; const x = a.settings || {};
       if (x.mode === 'auto' || x.mode === 'custom') {
-        if (x.mode === 'custom' && s.mode === 'auto') { // започни ръчния режим от текущия автоматичен състав
+        if (x.mode === 'custom' && s.mode === 'auto') {
           const p = preset(room.players.length);
-          s.wolves = p.wolves;
+          s.titans = p.titans;
           for (const r of SPECIALS) s.roles[r] = p.roles.includes(r);
         }
         s.mode = x.mode;
       }
-      if ('wolves' in x) s.wolves = Math.max(1, Math.min(maxWolves(room.players.length), x.wolves | 0));
+      if ('titans' in x) s.titans = Math.max(1, Math.min(maxTitans(room.players.length), x.titans | 0));
       if (x.role && SPECIALS.includes(x.role)) {
         s.roles[x.role] = !s.roles[x.role];
-        if (x.role === 'rrh' && s.roles.rrh) s.roles.hunter = true;
-        if (x.role === 'hunter' && !s.roles.hunter) s.roles.rrh = false;
+        if (x.role === 'demeter' && s.roles.demeter) s.roles.hades = true;
+        if (x.role === 'hades' && !s.roles.hades) s.roles.demeter = false;
       }
       if ([60, 90, 120, 180, 300].includes(x.dayTime)) s.dayTime = x.dayTime;
       if ([30, 45, 60, 90].includes(x.nightTime)) s.nightTime = x.nightTime;
       if ([30, 40, 60].includes(x.voteTime)) s.voteTime = x.voteTime;
-      if (x.hunterRule === 'wolves' || x.hunterRule === 'any') s.hunterRule = x.hunterRule;
+      if (x.hadesRule === 'titans' || x.hadesRule === 'any') s.hadesRule = x.hadesRule;
       break;
     }
     case 'start':
-      if (!isHost) fail('Само домакинът стартира.');
-      if (room.phase !== 'lobby') fail('Играта вече върви.');
-      if (room.players.length < MIN_PLAYERS) fail(`Нужни са поне ${MIN_PLAYERS} играчи.`);
+      if (!isHost) fail('hostOnly');
+      if (room.phase !== 'lobby') fail('running');
+      if (room.players.length < MIN_PLAYERS) fail('tooFew');
       startGame(room);
       return;
     case 'ready':
@@ -487,67 +490,68 @@ function act(room, me, a) {
       }
       break;
     case 'night': {
-      if (room.phase !== 'night' || !me.alive) fail('Не можеш да действаш сега.');
+      if (room.phase !== 'night' || !me.alive) fail('notNow');
       const n = room.night;
-      if (me.role === 'cupid') {
-        if (!cupidActs(room)) fail('Купидон избира само през първата нощ.');
+      if (me.role === 'aphrodite') {
+        if (!aphroditeActs(room)) fail('aphroditeFirst');
         const ids = Array.isArray(a.targets) ? [...new Set(a.targets)] : [];
         const ps = ids.map((id) => player(room, id));
-        if (ps.length !== 2 || ps.some((p) => !p || !p.alive)) fail('Избери двама различни играчи.');
+        if (ps.length !== 2 || ps.some((p) => !p || !p.alive)) fail('pickTwo');
         room.lovers = ps.map((p) => p.id);
-        n.cupid = true;
+        n.aphrodite = true;
       } else {
         const t = player(room, a.target);
-        if (!t || !t.alive) fail('Невалидна цел.');
-        if (me.role === 'werewolf') {
-          if (n.wolfVotes[me.id]) fail('Изборът ти вече е отчетен.');
-          if (t.role === 'werewolf') fail('Избери някой, който не е върколак.');
-          n.wolfVotes[me.id] = t.id;
-        } else if (me.role === 'seer') {
-          if (n.seer) fail('Изборът ти вече е отчетен.');
-          if (t.id === me.id) fail('Избери друг играч.');
-          n.seer = t.id;
-          (room.seerResults[me.id] ||= []).push({ round: room.round, name: t.name, role: t.role });
-        } else if (me.role === 'healer') {
-          if (n.heal) fail('Изборът ти вече е отчетен.');
-          if (t.id === room.lastHeal) fail('Не може да пазиш същия играч две нощи подред.');
-          n.heal = t.id;
-        } else fail('Нямаш нощно действие сега.');
+        if (!t || !t.alive) fail('badTarget');
+        if (me.role === 'titan') {
+          if (n.quiet) fail('quietNight');
+          if (n.titanVotes[me.id]) fail('already');
+          if (t.role === 'titan') fail('notTitan');
+          n.titanVotes[me.id] = t.id;
+        } else if (me.role === 'apollo') {
+          if (n.apollo) fail('already');
+          if (t.id === me.id) fail('notSelf');
+          n.apollo = t.id;
+          (room.apolloResults[me.id] ||= []).push({ round: room.round, name: t.name, titan: t.role === 'titan' });
+        } else if (me.role === 'athena') {
+          if (n.protect) fail('already');
+          if (t.id === room.lastProtect) fail('twice');
+          n.protect = t.id;
+        } else fail('noAction');
       }
       if (nightDone(room)) { broadcast(room); setTimeout(() => endNightMain(room), 1500); return; }
       break;
     }
-    case 'witch': {
-      if (room.phase !== 'witch' || !me.alive || me.role !== 'witch') fail('Не можеш да действаш сега.');
+    case 'potion': {
+      if (room.phase !== 'potion' || !me.alive || me.role !== 'hera') fail('notNow');
       const n = room.night;
-      if (n.witchDone) fail('Изборът ти вече е отчетен.');
+      if (n.potionDone) fail('already');
       if (a.save) {
-        if (!room.potions.heal) fail('Еликсирът вече е използван.');
-        if (!pendingVictim(room, null)) fail('Няма кого да спасиш.');
+        if (!room.potions.heal) fail('healUsed');
+        if (!pendingVictim(room, null)) fail('noVictim');
         n.save = true;
       }
       if (a.poison) {
-        if (!room.potions.poison) fail('Отровата вече е използвана.');
+        if (!room.potions.poison) fail('poisonUsed');
         const t = player(room, a.poison);
-        if (!t || !t.alive || t.id === me.id) fail('Невалидна цел за отровата.');
+        if (!t || !t.alive || t.id === me.id) fail('badTarget');
         n.poison = t.id;
       }
-      n.witchDone = true;
+      n.potionDone = true;
       broadcast(room);
       setTimeout(() => resolveNight(room), 1200);
       return;
     }
     case 'shoot': {
-      if (room.phase !== 'hunter' || room.hunterId !== me.id) fail('Не можеш да стреляш сега.');
+      if (room.phase !== 'hades' || room.hadesId !== me.id) fail('notNow');
       const t = player(room, a.target);
-      if (!t || !t.alive || t.id === me.id) fail('Невалидна цел.');
+      if (!t || !t.alive || t.id === me.id) fail('badTarget');
       return resolveShot(room, t.id);
     }
     case 'vote': {
-      if (room.phase !== 'vote' || !me.alive) fail('Не можеш да гласуваш сега.');
-      if (room.votes[me.id]) fail('Гласът ти вече е отчетен.');
+      if (room.phase !== 'vote' || !me.alive) fail('notNow');
+      if (room.votes[me.id]) fail('already');
       const t = player(room, a.target);
-      if (!t || !t.alive || t.id === me.id) fail('Невалиден избор.');
+      if (!t || !t.alive || t.id === me.id) fail('badTarget');
       room.votes[me.id] = t.id;
       if (alive(room).every((p) => room.votes[p.id])) { broadcast(room); setTimeout(() => resolveVote(room), 1200); return; }
       break;
@@ -557,34 +561,34 @@ function act(room, me, a) {
       if (!text) return;
       const ch = a.channel;
       if (ch === 'day') {
-        if (!me.alive || !['day', 'vote', 'morning', 'voteResult', 'shot', 'hunter'].includes(room.phase)) fail('Дневният чат е затворен.');
-      } else if (ch === 'wolves') {
-        if (!me.alive || me.role !== 'werewolf' || !['night', 'witch'].includes(room.phase)) fail('Чатът на върколаците е отворен само нощем.');
+        if (!me.alive || !['day', 'vote', 'morning', 'voteResult', 'shot', 'hades'].includes(room.phase)) fail('dayChatClosed');
+      } else if (ch === 'titans') {
+        if (!me.alive || me.role !== 'titan' || !['night', 'potion'].includes(room.phase)) fail('titanChatClosed');
       } else if (ch === 'dead') {
-        if (me.alive || room.phase === 'lobby') fail('Само за отпадналите.');
-      } else fail('Няма такъв чат.');
+        if (me.alive || room.phase === 'lobby') fail('deadOnly');
+      } else fail('badChat');
       const now = Date.now();
-      if (me.lastChat && now - me.lastChat < 400) fail('Пишеш твърде бързо.');
+      if (me.lastChat && now - me.lastChat < 400) fail('tooFast');
       me.lastChat = now;
       pushChat(room, ch, me, text);
       break;
     }
     case 'rematch':
-      if (!isHost) fail('Само домакинът започва реванш.');
-      if (room.phase !== 'end') fail('Играта не е приключила.');
+      if (!isHost) fail('hostOnly');
+      if (room.phase !== 'end') fail('notEnded');
       resetGame(room);
       break;
     case 'abort':
-      if (!isHost) fail('Само домакинът може да прекрати играта.');
+      if (!isHost) fail('hostOnly');
       resetGame(room);
       break;
     case 'leave':
-      if (room.phase !== 'lobby') fail('Не може да напуснеш по време на игра.');
+      if (room.phase !== 'lobby') fail('noLeave');
       room.players = room.players.filter((p) => p.id !== me.id);
       if (room.hostId === me.id && room.players.length) room.hostId = room.players[0].id;
       if (!room.players.length) { rooms.delete(room.code); return; }
       break;
-    default: fail('Непознато действие.');
+    default: fail('unknown');
   }
   broadcast(room);
 }
@@ -623,7 +627,7 @@ async function api(req, res, url) {
   if (url.pathname === '/api/stream' && req.method === 'GET') {
     const room = rooms.get((url.searchParams.get('code') || '').toUpperCase());
     const me = room && findByToken(room, url.searchParams.get('token'));
-    if (!me) return json(res, 404, { error: 'Стаята не е намерена.' });
+    if (!me) return json(res, 404, { error: 'noRoom' });
     res.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
@@ -644,28 +648,28 @@ async function api(req, res, url) {
     return;
   }
 
-  if (req.method !== 'POST') return json(res, 405, { error: 'Method not allowed' });
+  if (req.method !== 'POST') return json(res, 405, { error: 'method' });
   let body;
-  try { body = await readBody(req); } catch { return json(res, 400, { error: 'Невалидна заявка.' }); }
-  if (!validToken(body.token)) return json(res, 400, { error: 'Липсва идентификатор.' });
+  try { body = await readBody(req); } catch { return json(res, 400, { error: 'badRequest' }); }
+  if (!validToken(body.token)) return json(res, 400, { error: 'noToken' });
 
   try {
     if (url.pathname === '/api/create') {
       const name = cleanName(body.name);
-      if (!name) fail('Въведи име.');
+      if (!name) fail('noName');
       const host = { id: newId(), token: body.token, name, alive: true, role: null, connected: 0 };
       const room = createRoom(host);
       return json(res, 200, { code: room.code });
     }
     if (url.pathname === '/api/join') {
       const room = rooms.get(String(body.code || '').toUpperCase().trim());
-      if (!room) fail('Няма стая с този код.');
+      if (!room) fail('noRoom');
       const existing = findByToken(room, body.token);
       if (existing) return json(res, 200, { code: room.code });
-      if (room.phase !== 'lobby') fail('Играта в тази стая вече е започнала.');
-      if (room.players.length >= MAX_PLAYERS) fail('Стаята е пълна.');
+      if (room.phase !== 'lobby') fail('started');
+      if (room.players.length >= MAX_PLAYERS) fail('full');
       const name = cleanName(body.name);
-      if (!name) fail('Въведи име.');
+      if (!name) fail('noName');
       room.players.push({ id: newId(), token: body.token, name: uniqueName(room, name), alive: true, role: null, connected: 0 });
       broadcast(room);
       return json(res, 200, { code: room.code });
@@ -673,15 +677,15 @@ async function api(req, res, url) {
     if (url.pathname === '/api/action') {
       const room = rooms.get(String(body.code || '').toUpperCase());
       const me = room && findByToken(room, body.token);
-      if (!me) fail('Не си в тази стая.');
+      if (!me) fail('notInRoom');
       act(room, me, body);
       return json(res, 200, { ok: true });
     }
-    return json(res, 404, { error: 'Not found' });
+    return json(res, 404, { error: 'notFound' });
   } catch (e) {
     if (e.user) return json(res, 400, { error: e.message });
     console.error(e);
-    return json(res, 500, { error: 'Грешка на сървъра.' });
+    return json(res, 500, { error: 'server' });
   }
 }
 
@@ -732,6 +736,6 @@ setInterval(() => {
 }, 10 * 60 * 1000).unref();
 
 if (require.main === module) {
-  server.listen(PORT, () => console.log(`Върколаци слуша на порт ${PORT}`));
+  server.listen(PORT, () => console.log(`Сървърът слуша на порт ${PORT}`));
 }
 module.exports = { server, rooms, ROLES, PRESETS, T, composition, balance };
